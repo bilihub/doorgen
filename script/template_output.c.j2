@@ -1,0 +1,173 @@
+/*==================================================================================================
+     自动生成的硬件控制宏定义
+==================================================================================================*/
+{%- for p in ports %}
+#define CONF_{{ p.name }}_INPUT      (GpioCtrlRegs.GP{{ p.group }}DIR.bit.GPIO{{ "%-2d"|format(p.pin) }} = 0) // 配置{{ p.name }}为输入口
+{%- if p.active_low %}
+#define DISABLE_{{ "%-7s"|format(p.name) }}  (GpioDataRegs.GP{{ p.group }}SET.bit.GPIO{{ "%-2d"|format(p.pin) }}   = 1) // {{ p.name }}禁止输出 (高电平)
+#define ENABLE_{{ "%-8s"|format(p.name) }} (GpioDataRegs.GP{{ p.group }}CLEAR.bit.GPIO{{ "%-2d"|format(p.pin) }} = 1) // {{ p.name }}使能输出 (低电平)
+{%- else %}
+#define DISABLE_{{ "%-7s"|format(p.name) }}  (GpioDataRegs.GP{{ p.group }}CLEAR.bit.GPIO{{ "%-2d"|format(p.pin) }} = 1) // {{ p.name }}禁止输出 (低电平)
+#define ENABLE_{{ "%-8s"|format(p.name) }} (GpioDataRegs.GP{{ p.group }}SET.bit.GPIO{{ "%-2d"|format(p.pin) }}   = 1) // {{ p.name }}使能输出 (高电平)
+{%- endif %}
+{% endfor %}
+/*==================================================================================================
+- 函数名称: GPIO输出管脚寄存器配置函数 [sunit-1501]
+- 功能描述: 当EDCU上电后，配置输出管脚寄存器.
+==================================================================================================*/
+void CnfgrOutputRegister(void)
+{
+    // Gpio configurations enable
+    EALLOW;
+
+    // configure GPIOA/B MUX Register as GPIO port
+{%- for p in ports %}
+    GpioCtrlRegs.GP{{ p.group }}MUX{{ p.mux_qsel }}.bit.GPIO{{ "%-2d"|format(p.pin) }} = 0;  // GPIO{{ p.pin }} - {{ p.name }}
+{%- endfor %}
+
+    // configure GPIOA/B Qualification Select 2 Register as Synchronize to SYSCLKOUT
+{%- for p in ports %}
+    GpioCtrlRegs.GP{{ p.group }}QSEL{{ p.mux_qsel }}.bit.GPIO{{ "%-2d"|format(p.pin) }} = 3;
+{%- endfor %}
+
+    // configure GPIOA/B Pullup Disable Registers as enable the internal pullup on the specified pin
+{%- for p in ports %}
+    GpioCtrlRegs.GP{{ p.group }}PUD.bit.GPIO{{ "%-2d"|format(p.pin) }}   = 0;
+{%- endfor %}
+
+    // configure GPIOA/B Direction Register as Configures the GPIO pin as an output
+{%- for p in ports %}
+    GpioCtrlRegs.GP{{ p.group }}DIR.bit.GPIO{{ "%-2d"|format(p.pin) }}   = 1;
+{%- endfor %}
+
+    // configure GPIOA/B Data Register as Configures the GPIO pin as an output
+{%- for p in ports %}
+    GpioDataRegs.GP{{ p.group }}DAT.bit.GPIO{{ "%-2d"|format(p.pin) }}   = 1;
+{%- endfor %}
+}
+
+/*==================================================================================================
+- 函数名称: 输出口状态控制函数 [sunit-1502]
+- 功能描述: 1.根据输出口选用情况进行输出口控制；
+            2.无故障时进行输出控制；发生故障时将禁止输出并将输出口配置成输入口状态；
+==================================================================================================*/
+void CntrlOutputPort(DOORLGEN *drl, IOGEN *io, TIMRGEN *tmr)
+{
+{%- for p in ports %}
+{%- if p.is_o_port %}
+//输出口{{ p.name }}
+{%- if p.isUsed %}
+{%- if p.outType == 'other' %}
+        if ({{ p.contextVarName }} == 1)
+        {
+            ENABLE_{{ p.name }};
+        }
+        else
+        {
+            DISABLE_{{ p.name }};
+        }
+{%- else %}
+    //输出口{{ p.num }}发生了故障，则立即禁止输出并将其配置为输入口
+    if (drl->uFOutput{{ p.num_str }}FailPre == 1)
+    {
+        if (drl->uFReConfOutput{{ p.num }} == 0)
+        {
+            DISABLE_{{ p.name }};                 // 禁止输出口{{ p.num }}输出
+            drl->uFOutPut{{ p.num }}DgnsEbl = 0;  // 禁止输出口{{ p.num }}故障诊断
+            EALLOW;
+            CONF_{{ p.name }}_INPUT;              // 配置输出口{{ p.num }}为输入模式
+            EDIS;
+            drl->uFReConfOutput{{ p.num }} = 1;   // 输出口{{ p.num }}重新配置完毕
+            {%- if p.outType == 'pwm' %}
+            tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL = -1;
+            {%- endif %}
+        }
+    }
+    else                               // 输出口{{ p.num }}无故障，正常操作
+    {
+        if (io->uFOutput{{ p.num }}Ctrl == 1)
+        {
+            {%- if p.outType == 'pwm' %}
+            // 高频方波给电容充电，软启动展开逻辑
+            if (tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL < 0)
+            {
+                tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL = 4; // 设定低电平持续时间
+                DISABLE_{{ p.name }}; // 先输出为禁止状态
+                drl->uTOutPut{{ p.name }}Times = 0;
+            }
+            else if (tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL == 0) // 延时时间到
+            {
+                if (drl->uTOutPut{{ p.name }}Times <= 40) // 10ms软启动
+                {
+                    if (drl->uTOutPut{{ p.name }}Times % 5 != 0) // 正逻辑
+                    {
+                        tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL = 4;
+                        DISABLE_{{ p.name }};
+                    }
+                    else // 反逻辑
+                    {
+                        tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL = 4;
+                        ENABLE_{{ p.name }};
+                    }
+                    drl->uTOutPut{{ p.name }}Times++; // 闪烁周期计数
+                }
+                else
+                {
+                    ENABLE_{{ p.name }}; // 软启动结束，常开
+                    drl->uFOutPut{{ p.num }}DgnsEbl = 1; // 允许故障诊断
+                }
+            }
+            {%- else %}
+            ENABLE_{{ p.name }};                 // 使能输出口{{ p.num }}输出
+            drl->uFOutPut{{ p.num }}DgnsEbl = 1; // 使能输出口{{ p.num }}故障诊断
+            {%- endif %}
+        }
+        else
+        {
+            DISABLE_{{ p.name }};                // 禁止输出口{{ p.num }}输出
+            drl->uFOutPut{{ p.num }}DgnsEbl = 0; // 禁止输出口{{ p.num }}故障诊断
+            {%- if p.outType == 'pwm' %}
+            tmr->TIMER_OUTPUT{{ p.name }}_ENABLE_CTRL = -1;
+            {%- endif %}
+        }
+    }
+{%- endif %}
+{%- endif %}
+{%- else %}
+// {{ p.desc }}控制输出口
+    if ({{ p.condition }})
+    {
+        ENABLE_{{ p.name }};
+    }
+    else
+    {
+        DISABLE_{{ p.name }};
+    }
+{%- endif %}
+{%- endfor %}
+}
+
+/*==================================================================================================
+- 函数名称：输入口状态读取函数 [sunit-1512]
+- 功能描述：将逻辑模块输出的IO输出口控制变量与IO输出口执行变量对接；
+==================================================================================================*/
+void UpdateOutputSignal(DOORLGEN *drl, IOGEN *io)
+{
+{%- for p in ports %}
+{%- if p.signalSource %}
+    {{ "%-20s"|format(p.contextVarName) }} = {{ p.signalSource }}; // {{ p.desc }}
+{%- endif %}
+{%- endfor %}
+
+{%- set ns = namespace(first=true) %}
+{%- for p in ports if 'bitPosition' in p and p.bitPosition is not none %}
+{%- if ns.first %}
+    io->uMCmpsOutputSgnl = ({{ p.contextVarName }} << {{ p.bitPosition }})
+    {%- set ns.first = false %}
+{%- else %} | \
+                           ({{ p.contextVarName }} << {{ p.bitPosition }})
+{%- endif %}
+{%- endfor %}
+{%- if not ns.first %};
+{%- endif %}
+}

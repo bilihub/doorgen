@@ -1,5 +1,5 @@
 // 参数类型的枚举
-export type ParamType = 'string' | 'number' | 'nodeArray' | 'flagArray' | 'textarea' | 'boolean'|'timerSelect'
+export type ParamType = 'string' | 'number' | 'nodeArray' | 'flagArray' | 'textarea' | 'boolean' | 'timerSelect'
 
 // 参数定义结构
 export interface ParamDef {

@@ -38,6 +38,7 @@ import { useInputConfigStore } from '../store/inputConfigStore'
 import { useRuleStore } from '../store/ruleConfigStore'
 import { useContextConfigStore } from '../store/contextConfigStore'
 import { useTimerConfigStore } from '../store/timerConfigStore'
+import { useOutputConfigStore } from '../store/outputConfigStore'
 import { invoke } from '@tauri-apps/api/core';
 import { save, open } from '@tauri-apps/plugin-dialog';
 
@@ -46,6 +47,7 @@ const isModified = ref(false)
 const isGenerating = ref(false)
 
 const inputStore = useInputConfigStore()
+const outputStore = useOutputConfigStore()
 const ruleStore = useRuleStore()
 const contextStore = useContextConfigStore()
 const timerStore = useTimerConfigStore()
@@ -115,6 +117,7 @@ const handleGenerate = async () => {
 const handleExportJson = async () => {
     const exportData = {
         inputConfig: inputStore.$state,
+        outputConfig: outputStore.$state,
         ruleConfig: ruleStore.$state,
         contextConfig: contextStore.$state,
         timerConfig: timerStore.$state

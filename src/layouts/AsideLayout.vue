@@ -13,11 +13,25 @@
                 <span>输入口配置</span>
             </el-menu-item>
 
+            <el-menu-item index="/gpioout">
+                <el-icon>
+                    <Connection />
+                </el-icon>
+                <span>输出口配置</span>
+            </el-menu-item>
+
             <el-menu-item index="/logic">
                 <el-icon>
                     <Guide />
                 </el-icon>
                 <span>状态转移</span>
+            </el-menu-item>
+
+            <el-menu-item index="/fsm">
+                <el-icon>
+                    <Filter />
+                </el-icon>
+                <span>状态机配置</span>
             </el-menu-item>
 
             <el-menu-item index="/timer">

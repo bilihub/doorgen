@@ -49,10 +49,58 @@ export const useContextConfigStore = defineStore('contextConfig', () => {
       varName: 'io',
       description: '底层IO映射结构体',
       members: [
-        { id: 'm6', name: 'uFOutput5Ctrl', type: 'unsigned int', defaultValue: '0', description: '输出口O5控制' }
+        { id: 'm6', name: 'uMCmpsOutputSgnl', type: 'unsigned int', defaultValue: '0', description: '输出口信号组合变量' }
       ]
     }
   ])
+
+  const cascaderOptions = computed(() => {
+    const options: any[] = []
+
+    // 1. 结构体分组
+    structs.value.forEach(st => {
+      const children = st.members.map(m => ({
+        // 【核心技巧】：叶子节点的 value 直接设为完整引用路径，配合 emitPath: false 使用
+        value: `${st.varName}->${m.name}`,
+        label: `${m.name} ${m.description ? '(' + m.description + ')' : ''}`
+      }))
+
+      // 只有当结构体有成员时才作为父节点加入
+      if (children.length > 0) {
+        options.push({
+          value: st.varName,
+          label: `${st.varName} (${st.typeName})`,
+          children: children
+        })
+      }
+    })
+
+    // 2. 定时器分组 (可选，如果你也需要选定时器作为变量)
+    const timerStore = useTimerConfigStore()
+    const timeBases: TimeBaseType[] = ['us', '1ms', '10ms', '100ms', '100ms2']
+    const timerChildren: any[] = []
+
+    timeBases.forEach(base => {
+      timerStore.timers[base].forEach(t => {
+        if (t.isUsed && t.name) {
+          timerChildren.push({
+            value: `tmr->${t.name}`,
+            label: `${t.name} [${base}]`
+          })
+        }
+      })
+    })
+
+    if (timerChildren.length > 0) {
+      options.push({
+        value: 'tmr_group',
+        label: 'tmr (定时器组)',
+        children: timerChildren
+      })
+    }
+
+    return options
+  })
 
   // 2. 核心计算属性：提供给下拉框的“扁平化”选项
   const availableFlags = computed(() => {
@@ -109,6 +157,7 @@ export const useContextConfigStore = defineStore('contextConfig', () => {
     structs,
     availableFlags,
     addStruct,
-    deleteStruct
+    deleteStruct,
+    cascaderOptions
   }
 })

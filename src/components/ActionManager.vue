@@ -40,70 +40,106 @@
             </el-col>
           </el-row>
 
-          <el-form-item label="代码模板类型">
-            <el-select v-model="currentAction.templateId" @change="handleTemplateChange" style="width: 100%">
-              <el-option v-for="tpl in store.templates" :key="tpl.typeId" :label="tpl.name" :value="tpl.typeId" />
-            </el-select>
-          </el-form-item>
+          <div class="template-section-header">
+            <h3>执行逻辑 (模板组合)</h3>
+            <el-button type="success" plain size="small" @click="addTemplate">
+              <el-icon class="mr-1"><Plus /></el-icon> 添加模板内容
+            </el-button>
+          </div>
+          
+          <el-divider style="margin: 10px 0;" />
 
-          <el-divider content-position="left">模板参数配置</el-divider>
+          <div v-if="!currentAction.templates || currentAction.templates.length === 0" class="empty-templates">
+            暂无执行逻辑，请添加模板内容
+          </div>
 
-          <template v-if="currentTemplate">
-            <el-form-item v-for="param in currentTemplate.params" :key="param.key" :label="param.label">
+          <el-card 
+            v-for="(tplInst, tplIndex) in currentAction.templates" 
+            :key="tplIndex" 
+            class="template-card" 
+            shadow="hover"
+          >
+            <template #header>
+              <div class="template-card-header">
+                <span class="template-index">执行步骤 {{ tplIndex + 1 }}</span>
+                <el-button type="danger" :icon="Delete" circle size="small" @click="removeTemplate(tplIndex)" title="移除此模板" />
+              </div>
+            </template>
 
-              <el-input v-if="param.type === 'string'" v-model="currentAction.params[param.key]" />
-              <el-select v-else-if="param.type === 'timerSelect'" v-model="currentAction.params[param.key]" filterable
-                placeholder="请选择定时器变量" style="width: 100%">
-                <el-option v-for="t in timerStore.availableTimers" :key="t.value" :label="t.label" :value="t.value" />
+            <el-form-item label="代码模板类型">
+              <el-select 
+                v-model="tplInst.templateId" 
+                @change="(val) => handleTemplateChange(tplInst, val)" 
+                style="width: 100%"
+              >
+                <el-option v-for="tpl in store.templates" :key="tpl.typeId" :label="tpl.name" :value="tpl.typeId" />
               </el-select>
-              <el-input-number v-else-if="param.type === 'number'" v-model="currentAction.params[param.key]"
-                style="width: 100%" />
-              <el-input v-else-if="param.type === 'textarea'" type="textarea" :rows="4"
-                v-model="currentAction.params[param.key]" class="code-font" />
-
-              <div v-else-if="param.type === 'nodeArray'" class="node-array-box">
-                <div v-for="(node, idx) in currentAction.params[param.key]" :key="idx"
-                  class="node-item flex items-center gap-2">
-                  <el-select v-model="node.target" filterable allow-create default-first-option placeholder="选择或输入目标变量"
-                    size="small" style="flex: 2">
-                    <el-option v-for="flag in contextStore.availableFlags" :key="flag.value" :label="flag.label"
-                      :value="flag.value" />
-                  </el-select>
-                  <el-input-number v-model="node.phaseA" size="small" controls-position="right" placeholder="A值"
-                    style="flex: 1" />
-                  <el-input-number v-model="node.phaseB" size="small" controls-position="right" placeholder="B值"
-                    style="flex: 1" />
-                  <el-button type="danger" :icon="Delete" circle size="small"
-                    @click="removeArrayItem(param.key, Number(idx))" />
-                </div>
-                <el-link size="small" type="primary" style="width: 100%; margin-top: 5px;" @click="addNode(param.key)">
-                  + 添加节点
-                </el-link>
-              </div>
-              <div v-else-if="param.type === 'flagArray'" class="node-array-box">
-                <div v-for="(flag, idx) in currentAction.params[param.key]" :key="idx"
-                  class="node-item flex items-center gap-2">
-                  <el-select v-model="flag.target" filterable allow-create default-first-option placeholder="选择或输入标志位"
-                    size="small" style="flex: 2">
-                    <el-option v-for="item in contextStore.availableFlags" :key="item.value" :label="item.label"
-                      :value="item.value" />
-                  </el-select>
-                  <el-input-number v-model="flag.value" size="small" controls-position="right" placeholder="设定值"
-                    style="flex: 1" />
-                  <el-button type="danger" :icon="Delete" circle size="small"
-                    @click="removeArrayItem(param.key, Number(idx))" />
-                </div>
-                <el-link size="small" type="primary" style="width: 100%; margin-top: 5px;"
-                  @click="addFlagItem(param.key)">
-                  + 添加标志位
-                </el-link>
-              </div>
-
             </el-form-item>
-          </template>
+
+            <template v-if="getTemplateDef(tplInst.templateId)">
+              <el-form-item 
+                v-for="param in getTemplateDef(tplInst.templateId)!.params" 
+                :key="param.key" 
+                :label="param.label"
+              >
+                <el-input v-if="param.type === 'string'" v-model="tplInst.params[param.key]" />
+                
+                <el-select v-else-if="param.type === 'timerSelect'" v-model="tplInst.params[param.key]" filterable
+                  placeholder="请选择定时器变量" style="width: 100%">
+                  <el-option v-for="t in timerStore.availableTimers" :key="t.value" :label="t.label" :value="t.value" />
+                </el-select>
+                
+                <el-input-number v-else-if="param.type === 'number'" v-model="tplInst.params[param.key]"
+                  style="width: 100%" />
+                
+                <el-input v-else-if="param.type === 'textarea'" type="textarea" :rows="4"
+                  v-model="tplInst.params[param.key]" class="code-font" />
+
+                <div v-else-if="param.type === 'nodeArray'" class="node-array-box">
+                  <div v-for="(node, idx) in tplInst.params[param.key]" :key="idx"
+                    class="node-item flex items-center gap-2">
+                    <el-select v-model="node.target" filterable allow-create default-first-option placeholder="选择或输入目标变量"
+                      size="small" style="flex: 2">
+                      <el-option v-for="flag in contextStore.availableFlags" :key="flag.value" :label="flag.label"
+                        :value="flag.value" />
+                    </el-select>
+                    <el-input-number v-model="node.phaseA" size="small" controls-position="right" placeholder="A值"
+                      style="flex: 1" />
+                    <el-input-number v-model="node.phaseB" size="small" controls-position="right" placeholder="B值"
+                      style="flex: 1" />
+                    <el-button type="danger" :icon="Delete" circle size="small"
+                      @click="removeArrayItem(tplInst, param.key, Number(idx))" />
+                  </div>
+                  <el-link size="small" type="primary" style="width: 100%; margin-top: 5px;" @click="addNode(tplInst, param.key)">
+                    + 添加节点
+                  </el-link>
+                </div>
+                
+                <div v-else-if="param.type === 'flagArray'" class="node-array-box">
+                  <div v-for="(flag, idx) in tplInst.params[param.key]" :key="idx"
+                    class="node-item flex items-center gap-2">
+                    <el-select v-model="flag.target" filterable allow-create default-first-option placeholder="选择或输入标志位"
+                      size="small" style="flex: 2">
+                      <el-option v-for="item in contextStore.availableFlags" :key="item.value" :label="item.label"
+                        :value="item.value" />
+                    </el-select>
+                    <el-input-number v-model="flag.value" size="small" controls-position="right" placeholder="设定值"
+                      style="flex: 1" />
+                    <el-button type="danger" :icon="Delete" circle size="small"
+                      @click="removeArrayItem(tplInst, param.key, Number(idx))" />
+                  </div>
+                  <el-link size="small" type="primary" style="width: 100%; margin-top: 5px;"
+                    @click="addFlagItem(tplInst, param.key)">
+                    + 添加标志位
+                  </el-link>
+                </div>
+
+              </el-form-item>
+            </template>
+          </el-card>
 
           <div class="preview-box">
-            <div class="preview-title">C代码预览:</div>
+            <div class="preview-title">C代码预览 (组合结果):</div>
             <pre><code>{{ previewCode }}</code></pre>
           </div>
         </el-form>
@@ -127,7 +163,9 @@ const visible = ref(false)
 const activeActionId = ref<string>('')
 
 const currentAction = computed(() => store.actions.find(a => a.id === activeActionId.value))
-const currentTemplate = computed(() => currentAction.value ? getTemplateById(currentAction.value.templateId) : null)
+
+// 辅助方法：根据 ID 获取模板定义
+const getTemplateDef = (templateId: string) => getTemplateById(templateId)
 
 const open = () => {
   if (store.actions.length > 0) {
@@ -140,22 +178,14 @@ const handleSelect = (index: string) => {
   activeActionId.value = index
 }
 
+// 1. 新增 Action 时，默认给一个空模板列表，或者赋一个默认模板
 const addAction = () => {
   const newId = `a_${Date.now()}`
-  const defaultTpl = store.templates[0]
-
-  // 初始化默认参数
-  const initParams: Record<string, any> = {}
-  defaultTpl.params.forEach(p => {
-    initParams[p.key] = Array.isArray(p.defaultValue) ? [...p.defaultValue] : p.defaultValue
-  })
-
   store.actions.push({
     id: newId,
     name: 'New_Action',
     description: '',
-    templateId: defaultTpl.typeId,
-    params: initParams
+    templates: [] // 初始化为空的模板列表
   })
   activeActionId.value = newId
 }
@@ -168,9 +198,33 @@ const removeCurrentAction = () => {
   }
 }
 
-// 切换模板时重置参数
-const handleTemplateChange = (newTplId: string) => {
+// 2. 为当前 Action 添加一个新的模板内容块
+const addTemplate = () => {
   if (!currentAction.value) return
+  if (!currentAction.value.templates) {
+    currentAction.value.templates = []
+  }
+  
+  const defaultTpl = store.templates[0]
+  const initParams: Record<string, any> = {}
+  defaultTpl.params.forEach(p => {
+    initParams[p.key] = Array.isArray(p.defaultValue) ? [...p.defaultValue] : p.defaultValue
+  })
+
+  currentAction.value.templates.push({
+    templateId: defaultTpl.typeId,
+    params: initParams
+  })
+}
+
+// 3. 移除指定索引的模板内容块
+const removeTemplate = (index: number) => {
+  if (!currentAction.value || !currentAction.value.templates) return
+  currentAction.value.templates.splice(index, 1)
+}
+
+// 4. 切换某个模板块的具体模板类型时，重置其参数
+const handleTemplateChange = (tplInst: any, newTplId: string) => {
   const tpl = getTemplateById(newTplId)
   const newParams: Record<string, any> = {}
   if (tpl) {
@@ -178,36 +232,37 @@ const handleTemplateChange = (newTplId: string) => {
       newParams[p.key] = Array.isArray(p.defaultValue) ? [...p.defaultValue] : p.defaultValue
     })
   }
-  currentAction.value.params = newParams
+  tplInst.params = newParams
 }
 
-const addNode = (paramKey: string) => {
-  if (currentAction.value) {
-    if (!currentAction.value.params[paramKey]) currentAction.value.params[paramKey] = []
-    currentAction.value.params[paramKey].push({ target: '', phaseA: 1, phaseB: 0 })
-  }
+// 5. 数组操作方法现在需要接收具体的模板实例 tplInst
+const addNode = (tplInst: any, paramKey: string) => {
+  if (!tplInst.params[paramKey]) tplInst.params[paramKey] = []
+  tplInst.params[paramKey].push({ target: '', phaseA: 1, phaseB: 0 })
 }
 
-// 新增：标志位数组操作 (SetFlags)
-const addFlagItem = (paramKey: string) => {
-  if (currentAction.value) {
-    if (!currentAction.value.params[paramKey]) currentAction.value.params[paramKey] = []
-    // 标志位只需要 target 和 value
-    currentAction.value.params[paramKey].push({ target: '', value: 1 })
-  }
+const addFlagItem = (tplInst: any, paramKey: string) => {
+  if (!tplInst.params[paramKey]) tplInst.params[paramKey] = []
+  tplInst.params[paramKey].push({ target: '', value: 1 })
 }
 
-// 通用：删除数组项 (将原来的 removeNode 改名为 removeArrayItem，供两种数组共用)
-const removeArrayItem = (paramKey: string, idx: number) => {
-  if (currentAction.value) {
-    currentAction.value.params[paramKey].splice(idx, 1)
-  }
+const removeArrayItem = (tplInst: any, paramKey: string, idx: number) => {
+  tplInst.params[paramKey].splice(idx, 1)
 }
 
-// 预览代码计算
+// 6. 预览代码计算：遍历合并所有模板生成的 C 代码
 const previewCode = computed(() => {
-  if (!currentAction.value || !currentTemplate.value) return ''
-  return currentTemplate.value.generateCode(currentAction.value.params)
+  if (!currentAction.value || !currentAction.value.templates || currentAction.value.templates.length === 0) {
+    return '// 暂无动作执行代码'
+  }
+  
+  return currentAction.value.templates.map((tplInst, index) => {
+    const tplDef = getTemplateById(tplInst.templateId)
+    if (!tplDef) return `// 步骤 ${index + 1}: 未知模板类型`
+    
+    const code = tplDef.generateCode(tplInst.params)
+    return `// --- 步骤 ${index + 1}: ${tplDef.name} ---\n${code}`
+  }).join('\n\n')
 })
 
 defineExpose({ open })
@@ -215,7 +270,7 @@ defineExpose({ open })
 
 <style scoped>
 .action-container {
-  height: 500px;
+  height: 600px;
   border: 1px solid #dcdfe6;
   border-radius: 4px;
 }
@@ -255,6 +310,51 @@ defineExpose({ open })
 .form-header h3 {
   margin: 0;
   color: #303133;
+}
+
+.template-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 20px;
+}
+
+.template-section-header h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #606266;
+}
+
+.empty-templates {
+  text-align: center;
+  padding: 20px;
+  color: #909399;
+  font-size: 13px;
+  background: #f5f7fa;
+  border-radius: 4px;
+  border: 1px dashed #dcdfe6;
+  margin-bottom: 20px;
+}
+
+.template-card {
+  margin-bottom: 15px;
+}
+
+.template-card :deep(.el-card__header) {
+  padding: 10px 15px;
+  background-color: #f8f9fa;
+}
+
+.template-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.template-index {
+  font-weight: bold;
+  font-size: 13px;
+  color: #409eff;
 }
 
 .node-array-box {

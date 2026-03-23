@@ -1,0 +1,232 @@
+/*==================================================================================================
+- 模块名称: [scom-001] 输入信号控制模块 (由代码生成器自动生成)
+- 版本信息: V0200-0000, 代码生成器
+==================================================================================================*/ 
+
+#include "..\..\include\glbc_inc\glbc_func_def.h"
+
+/*==================================================================================================
+  全局硬件宏定义 (自动生成)
+==================================================================================================*/
+// GPIO输入口与时钟同步配置
+#define USE_SYNCO_INPORT        {{ 1 if useSyncoInport else 0 }}       // 1:使用系统时钟滤波
+#if USE_SYNCO_INPORT
+    #define INPORT_SAMPLE_CLK   0x02    // 0:1CLK,1:2CLK,2:4CLK
+    #define INPORT_SAMPLE_CYC   0x02    // 0:同步,1:3T,2:6T
+#else
+    #define INPORT_SAMPLE_CLK   0x00    // 0:1CLK,1:2CLK,2:4CLK
+    #define INPORT_SAMPLE_CYC   0x00    // 0:同步,1:3T,2:6T
+#endif
+
+// 门地址硬件读取宏定义
+#define INPUT_CODE_ADDR         {{ addrConfig.address }}
+#define INPUT_CODE_AB           (~(*((unsigned int*)INPUT_CODE_ADDR)))
+
+/*==================================================================================================
+- 函数名称：GPIO管脚寄存器配置函数 [sunit-0101]
+- 功能描述：1.配置GPIOA，包括功能选择控制、选择输入限定模式、禁止内部上拉电阻、方向控制以及采样频率
+==================================================================================================*/ 
+void CnfgrInputRegister(void)
+{
+    EALLOW;
+    
+    // 配置 GPIO 的功能选择控制寄存器 (MUX)
+{%- for port in inputPorts if port.mapType == 'gpio' %}
+    {%- set pin = port.gpioPin %}
+    {%- set mux_reg = 'GPAMUX1' if pin < 16 else 'GPAMUX2' %}
+    GpioCtrlRegs.{{ mux_reg }}.bit.GPIO{{ pin }} = 0x0000;  // GPIO{{ pin }} - {{ port.description }}
+{%- endfor %}
+
+    // 配置 GPIO 的输入限定选择寄存器 (QSEL)
+{%- for port in inputPorts if port.mapType == 'gpio' %}
+    {%- set pin = port.gpioPin %}
+    {%- set qsel_reg = 'GPAQSEL1' if pin < 16 else 'GPAQSEL2' %}
+    GpioCtrlRegs.{{ qsel_reg }}.bit.GPIO{{ pin }} = INPORT_SAMPLE_CYC;
+{%- endfor %}
+
+    // 配置 GPIO 的上拉控制寄存器 (PUD)，禁止内部上拉电阻
+{%- for port in inputPorts if port.mapType == 'gpio' %}
+    {%- set pin = port.gpioPin %}
+    GpioCtrlRegs.GPAPUD.bit.GPIO{{ pin }} = 0x0001;
+{%- endfor %}
+
+    // 配置 GPIO 的方向控制寄存器 (DIR)，配置为输入方向
+{%- for port in inputPorts if port.mapType == 'gpio' %}
+    {%- set pin = port.gpioPin %}
+    GpioCtrlRegs.GPADIR.bit.GPIO{{ pin }} = 0x0000;
+{%- endfor %}
+
+    // 设定采样时间
+    GpioCtrlRegs.GPACTRL.bit.QUALPRD0 = INPORT_SAMPLE_CLK;
+    GpioCtrlRegs.GPACTRL.bit.QUALPRD1 = INPORT_SAMPLE_CLK;
+   
+    EDIS;
+}
+
+/*==================================================================================================
+- 函数名称：输入口状态读取函数 [sunit-0102]
+- 功能描述：1.读取输入口状态；2.输入信号反向处理选择；3.将输入口状态组合
+==================================================================================================*/ 
+void ReadInputSignal(IOGEN *io)
+{
+    // ---------- 1. 从硬件直接读取信号 ----------
+{%- for port in inputPorts %}
+    // {{ port.description }}
+    io->uM{{ port.name }} = READ_INPUT_{{ port.name | upper }};
+{%- endfor %}
+
+    // ---------- 2. 输入信号反向配置 ----------
+{%- for port in inputPorts %}
+    {%- if port.logicInverted %}
+    io->uI{{ port.name }} = !(io->uM{{ port.name }});  // 开启逻辑反向
+    {%- else %}
+    io->uI{{ port.name }} = io->uM{{ port.name }};     // 正常逻辑
+    {%- endif %}
+{%- endfor %}
+
+    // ---------- 3. 输入信号组合 (uMCmpsInputSgnl) ----------
+    io->uMCmpsInputSgnl = 
+{%- for port in inputPorts %}
+        (io->uI{{ port.name }} << {{ loop.index0 }}){% if not loop.last %} | \{% else %};{% endif %}
+{%- endfor %}
+
+    // 组合输入口状态(未滤波的信号)
+{%- if useIoComposeStatus %}
+    io->uFCIsolated = (io->uIInputPort02 & 0x0001) << 3; 
+    io->uFCManual = (io->uIInputPort01 & 0x0001) << 2; 
+    io->uFCManualOpenClose = (io->uIInputPort14 & 0x0001) << 1; 
+    io->uFCOpenCloseEn = (io->uIInputPort13 & 0x0001); 
+    io->uMTempStatus = io->uFCIsolated | io->uFCManual | io->uFCManualOpenClose | io->uFCOpenCloseEn;
+{%- endif %}
+}
+
+/*=================================================================================================
+- 函数名称: 输入口滤波函数 [sunit-0103]
+=================================================================================================*/
+void FilterInputPort(IOGEN *io, TIMRGEN *tmr, DOORLGEN *drl)
+{
+{%- for port in inputPorts %}
+{%- if port.enableFilter %}
+    // {{ port.description }} 滤波
+    RawSgnlFilter(&io->uMIPre{{ port.name }}, io->uI{{ port.name }}, &io->uF{{ port.name }}Fltr, 
+                  &tmr->TIMER_{{ port.name | upper }}_FLTR_T10MS, {{ port.filterTimeUp }}, {{ port.filterTimeDn }});
+{%- endif %}
+{%- endfor %}
+{%- if useIoComposeStatus %}
+    RawCmpsSgnlFilter(&io->uMPreTempStatus, io->uMTempStatus, &io->uFTempStatusFltr, &tmr->TIMER_TEMP_STATUS_T10MS, \
+                      DFLT_TEMP_STATUS_TIME);
+{%- endif %}
+}
+
+/*==================================================================================================
+- 函数名称：硬线门地址读取函数 [sunit-0104]
+==================================================================================================*/ 
+void ReadHardwareAddr(DOORLGEN *drl, TIMRGEN *tmr)
+{
+   if(drl->uFAdressRead==0)
+   {
+      unsigned int uMAddrTempLowByte = 0;
+      unsigned int uMAddrTempHighByte = 0;
+    
+      drl->uIAddrTempByte = INPUT_CODE_AB;
+
+      // 双沿滤波逻辑
+{%- if addrConfig.enableFilter %}
+      if (drl->uIAddrTempByte != drl->uMAddrTempByte)
+      {
+         tmr->TIMER_ADRR_FLTR_T10MS = DFLT_ADRR_FLTR_TIME;
+         drl->uMAddrTempByte  = drl->uIAddrTempByte;      
+      }
+      else
+      {
+         if (tmr->TIMER_ADRR_FLTR_T10MS == 0)
+         {
+              drl->uFAddrTempByteFltr = drl->uIAddrTempByte;
+              tmr->TIMER_ADRR_FLTR_T10MS = -1;
+         }
+      }
+{%- else %}
+      drl->uFAddrTempByteFltr = drl->uIAddrTempByte;
+{%- endif %}
+
+      uMAddrTempLowByte = drl->uFAddrTempByteFltr & 0x000F;
+      uMAddrTempHighByte = (drl->uFAddrTempByteFltr & 0x00F0) >> 4;
+      drl->uIDoorNumber = uMAddrTempHighByte * 10 +  uMAddrTempLowByte;
+
+      // 验证门地址范围
+      if((drl->uIDoorNumber < {{ addrConfig.minAddr }}) || (drl->uIDoorNumber > {{ addrConfig.maxAddr }}))
+      {                                                                                             
+          drl->uIDoorNumber = 1;
+          drl->uMDoorAddrFail = 1;
+      }
+      else
+      {
+          drl->uMDoorAddrFail = 0;
+      }
+   }
+}
+
+/*=================================================================================================
+  底层通用滤波算法子函数 [sunit-0105 / sunit-0106]
+=================================================================================================*/
+void RawSgnlFilter(unsigned int *uMSgnlPre, unsigned int uMSgnlNow, unsigned int *uMSgnlFilter, \
+                   int *iMTimer, unsigned int uMClockSetUp, unsigned int uMClockSetDn)
+{
+    if ((*uMSgnlPre) != uMSgnlNow)
+    {
+        if (uMSgnlNow == 1) *iMTimer = uMClockSetUp;
+        else *iMTimer = uMClockSetDn;
+        *uMSgnlPre = uMSgnlNow;
+    }
+    else
+    {
+        if (*iMTimer == 0)
+        {
+            *uMSgnlFilter = uMSgnlNow & 0x0001;
+            *iMTimer = -1;
+        }
+    }
+}
+
+void RawCmpsSgnlFilter(unsigned int *uMSgnlPre, unsigned int uMSgnlNow, unsigned int *uMSgnlFilter, \
+                   int *iMTimer, unsigned int uMClockSet)
+{
+    if ((*uMSgnlPre) != uMSgnlNow)
+    {
+        *iMTimer = uMClockSet;
+        *uMSgnlPre = uMSgnlNow;
+    }
+    else
+    {
+        if (*iMTimer == 0)
+        {
+            *uMSgnlFilter = uMSgnlNow; 
+            *iMTimer = -1;
+        }
+    }
+}
+
+/*==================================================================================================
+- 函数名称: 更新逻辑变量函数 [sunit-0107]
+==================================================================================================*/ 
+void UpdateInputSignal(DOORLGEN *drl, IOGEN *io)
+{
+{%- if not useIoComposeStatus %}
+    drl->uFManual = MANL_LOGIC_FLAG;
+    drl->uFHardIsolated = ISLTD_LOGIC_FLAG;
+    drl->uFOpenCloseEn = AUTO_OPN_CLS_EN_FLAG;
+    drl->uMManualOpenClose = MANL_OPNCLS_LOGIC_FLAG;
+{%- endif %}
+
+    // ---------- 动态映射逻辑变量 ----------
+{%- for port in inputPorts %}
+{%- if port.mappedContextVar %}
+    // {{ port.description }} 映射
+    {{ port.mappedContextVar }} = io->uF{{ port.name }}Fltr;
+{%- endif %}
+{%- endfor %}
+}
+
+/*==================================================================================================
+  文件末尾
+==================================================================================================*/

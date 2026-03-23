@@ -11,12 +11,16 @@ export interface Condition {
     description: string
 }
 
+export interface ActionTemplate {
+    templateId: string           // 关联的动作模板 ID (如 'outTimeSet', 'rawCode')
+    params: Record<string, any>  // 动态保存用户填写的参数字典
+}
+
 export interface ActionInstance {
     id: string
     name: string
     description: string
-    templateId: string           // 关联的动作模板 ID (如 'outTimeSet', 'rawCode')
-    params: Record<string, any>  // 动态保存用户填写的参数字典
+    templates: ActionTemplate[]
     finalCode?: string           // 缓存生成的 C 代码
 }
 
@@ -53,43 +57,53 @@ export const useRuleStore = defineStore('ruleStore', () => {
             id: 'a1',
             name: 'BuzzerMute',
             description: '蜂鸣器静音',
-            templateId: 'rawCode',
-            params: {
-                code: 'drl->uIOutputBuzzerLamp = 0;\ntmr->TIMER_BUZZER_CONTROL = -1;'
-            }
+            templates:
+                [{
+                    templateId: 'rawCode',
+                    params: {
+                        code: 'drl->uIOutputBuzzerLamp = 0;\ntmr->TIMER_BUZZER_CONTROL = -1;'
+                    }
+                }]
         },
         {
             id: 'a2',
             name: 'BuzzerOn',
             description: '蜂鸣器长鸣',
-            templateId: 'rawCode',
-            params: {
-                code: 'drl->uIOutputBuzzerLamp = 1;    // 常亮\ntmr->TIMER_BUZZER_CONTROL = -1; // 关闭定时器'
-            }
+            templates:
+                [{
+                    templateId: 'rawCode',
+                    params: {
+                        code: 'drl->uIOutputBuzzerLamp = 0;\ntmr->TIMER_BUZZER_CONTROL = -1;'
+                    }
+                }]
         },
         {
             id: 'a3',
             name: 'BuzzerFastFlash',
             description: '蜂鸣器快闪(占空比5:5)',
-            templateId: 'outTimeSet',
-            params: {
-                timerVar: 'tmr->TIMER_BUZZER_CONTROL',
-                timeUp: 5,
-                timeDn: 5,
-                nodes: [{ target: 'drl->uIOutputBuzzerLamp', phaseA: 1, phaseB: 0 }]
-            }
+            templates:
+                [{
+                    templateId: 'rawCode',
+                    params: {
+                        code: 'drl->uIOutputBuzzerLamp = 0;\ntmr->TIMER_BUZZER_CONTROL = -1;'
+                    }
+                }]
         },
         {
             id: 'a4',
             name: 'BuzzerSlowFlash',
             description: '蜂鸣器慢闪(占空比2:3)',
-            templateId: 'outTimeSet',
-            params: {
-                timerVar: 'tmr->TIMER_BUZZER_CONTROL',
-                timeUp: 2,
-                timeDn: 3,
-                nodes: [{ target: 'drl->uIOutputBuzzerLamp', phaseA: 1, phaseB: 0 }]
-            }
+            templates:
+                [{
+                    templateId: 'outTimeSet',
+                    params: {
+                        timerVar: 'tmr->TIMER_BUZZER_CONTROL',
+                        timeUp: 2,
+                        timeDn: 3,
+                        nodes: [{ target: 'drl->uIOutputBuzzerLamp', phaseA: 1, phaseB: 0 }]
+                    }
+                }]
+
         }
     ])
 
@@ -117,16 +131,16 @@ export const useRuleStore = defineStore('ruleStore', () => {
     const templates = actionTemplates
 
     // 获取动作实例对应的 C 代码
-    const buildActionCode = (action: ActionInstance) => {
-        const tpl = getTemplateById(action.templateId)
-        return tpl ? tpl.generateCode(action.params) : '// 未知模板类型'
-    }
+    // const buildActionCode = (action: ActionInstance) => {
+    //     const tpl = getTemplateById(action.templateId)
+    //     return tpl ? tpl.generateCode(action.params) : '// 未知模板类型'
+    // }
 
     return {
         conditions,
         actions,
         scenarios,
         templates,
-        buildActionCode
+        // buildActionCode
     }
 })
